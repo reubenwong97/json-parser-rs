@@ -5,6 +5,7 @@
 //! This [blog post](https://petermalmgren.com/token-scanning-with-rust/) is really useful in going
 //! through the process of lexing without being specific to lexing JSON strings.
 
+use derive_more::From;
 use std::{iter::Peekable, str::CharIndices};
 
 /// Enumeration of supported tokens in JSON.
@@ -54,11 +55,13 @@ pub enum Token {
     String(String),
 }
 
-#[derive(Debug)]
+#[derive(Debug, From)]
 pub enum Error {
     InvalidCharacter(char),
     UnterminatedString,
     IncompleteInput,
+    #[from]
+    NumberParseFailure(std::num::ParseFloatError),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -106,7 +109,10 @@ pub fn tokenize(input: String) -> Result<Vec<Token>> {
                     // taking. You need to advance it calling `next()`, or in our case
                     // `collect()`-ing the iterator. It will yield elements while the predicate is
                     // `true`, and no longer yield upon the first `false`, which is the ending '"'
-                    // in our case. Note that the ending '"' is not yielded.
+                    // in our case. Note that the ending '"' is not yielded BUT it is consumed
+                    // because `take_while` will need to see that element. It was consumed to see
+                    // if iteration should stop, and will not yield that value, but is not placed
+                    // back into the iterator.
                     //
                     // Therefore, since both ends of the '"' are not collected, we just nice have
                     // the actual contents of the string inside `s`.
@@ -137,7 +143,17 @@ pub fn tokenize(input: String) -> Result<Vec<Token>> {
                 match_literal(&mut char_indices, &['a', 'l', 's', 'e'])?;
                 tokens.push(Token::False);
             }
-            c if c.is_numeric() => {}
+            c if c.is_numeric() => {
+                let mut number = String::from(ch);
+                number.extend(
+                    char_indices
+                        .by_ref()
+                        .take_while(|(_pos, c)| c.is_numeric())
+                        .map(|(_pos, c)| c),
+                );
+
+                tokens.push(Token::Number(number.parse::<f64>()?));
+            }
             // Not collecting the token into a variable is more flexible, because it allows us to
             // have branches that don't do anything. If we always have to return something, then
             // this block becomes harder to write.
@@ -176,6 +192,40 @@ mod tests {
     #[test]
     fn test_null_literal() -> Result<()> {
         assert_eq!(tokenize("null".into())?, vec![Token::Null]);
+        Ok(())
+    }
+
+    #[test]
+    fn test_general_lex() -> Result<()> {
+        assert_eq!(
+            tokenize("{ \"hello\"    :   [\"this\", \"is\"]   }  ".into())?,
+            vec![
+                Token::LeftBrace,
+                Token::String("hello".into()),
+                Token::Colon,
+                Token::LeftBracket,
+                Token::String("this".into()),
+                Token::Comma,
+                Token::String("is".into()),
+                Token::RightBracket,
+                Token::RightBrace,
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_numerical_parse() -> Result<()> {
+        assert_eq!(
+            tokenize("{ \"x\": 5 } ".into())?,
+            vec![
+                Token::LeftBrace,
+                Token::String("x".into()),
+                Token::Colon,
+                Token::Number(5.0),
+                Token::RightBrace
+            ]
+        );
         Ok(())
     }
 
