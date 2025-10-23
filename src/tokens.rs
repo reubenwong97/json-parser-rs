@@ -198,13 +198,13 @@ mod tests {
     #[test]
     fn test_general_lex() -> Result<()> {
         assert_eq!(
-            tokenize("{ \"hello\"    :   [\"this\", \"is\"]   }  ".into())?,
+            tokenize("{ \"hello\" \t\n   :   [\"this\n\", \"is\"]   }  ".into())?,
             vec![
                 Token::LeftBrace,
                 Token::String("hello".into()),
                 Token::Colon,
                 Token::LeftBracket,
-                Token::String("this".into()),
+                Token::String("this\n".into()),
                 Token::Comma,
                 Token::String("is".into()),
                 Token::RightBracket,
