@@ -16,6 +16,7 @@ pub enum Json {
 #[derive(Debug)]
 pub enum Error {
     SyntaxError,
+    UnexpectedValue,
 }
 
 impl Display for Error {
@@ -81,6 +82,20 @@ where
     }
 }
 
+fn array<'a, I>(tokens: &mut std::iter::Peekable<I>) -> Result<Json>
+where
+    I: Iterator<Item = &'a Token>,
+{
+    todo!()
+}
+
+fn object<'a, I>(tokens: &mut std::iter::Peekable<I>) -> Result<Json>
+where
+    I: Iterator<Item = &'a Token>,
+{
+    todo!()
+}
+
 fn parse_value<'a, I>(tokens: &mut std::iter::Peekable<I>) -> Result<Json>
 where
     I: Iterator<Item = &'a Token>,
@@ -90,7 +105,9 @@ where
         Some(Token::Null) => null(tokens),
         Some(Token::False | Token::True) => boolean(tokens),
         Some(Token::String(_)) => string(tokens),
-        _ => todo!(),
+        Some(Token::LeftBracket) => array(tokens),
+        Some(Token::LeftBrace) => object(tokens),
+        _ => Err(Error::UnexpectedValue),
     }
 }
 
