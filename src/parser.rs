@@ -81,16 +81,23 @@ where
     }
 }
 
+fn parse_value<'a, I>(tokens: &mut std::iter::Peekable<I>) -> Result<Json>
+where
+    I: Iterator<Item = &'a Token>,
+{
+    match tokens.peek() {
+        Some(Token::Number(_)) => number(tokens),
+        Some(Token::Null) => null(tokens),
+        Some(Token::False | Token::True) => boolean(tokens),
+        Some(Token::String(_)) => string(tokens),
+        _ => todo!(),
+    }
+}
+
 pub fn parse(tokens: &[Token]) -> Result<Json> {
     let mut iter = tokens.iter().peekable();
 
-    match iter.peek() {
-        Some(Token::Number(_)) => number(&mut iter),
-        Some(Token::Null) => null(&mut iter),
-        Some(Token::False | Token::True) => boolean(&mut iter),
-        Some(Token::String(_)) => string(&mut iter),
-        _ => todo!(),
-    }
+    parse_value(&mut iter)
 }
 
 #[cfg(test)]
