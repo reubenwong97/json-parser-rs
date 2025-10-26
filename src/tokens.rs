@@ -145,13 +145,18 @@ pub fn tokenize(input: String) -> Result<Vec<Token>> {
             }
             c if c.is_numeric() => {
                 let mut number = String::from(ch);
-                number.extend(
-                    char_indices
-                        .by_ref()
-                        .take_while(|(_pos, c)| c.is_numeric())
-                        .map(|(_pos, c)| c),
-                );
-
+                let mut has_decimal = false;
+                while let Some((_, ch)) = char_indices.peek() {
+                    match ch {
+                        ch if ch.is_numeric() => number.push(*ch),
+                        ch if *ch == '.' && !has_decimal => {
+                            number.push(*ch);
+                            has_decimal = true;
+                        }
+                        _ => break,
+                    }
+                    char_indices.next();
+                }
                 tokens.push(Token::Number(number.parse::<f64>()?));
             }
             // Not collecting the token into a variable is more flexible, because it allows us to
@@ -215,9 +220,26 @@ mod tests {
     }
 
     #[test]
+    fn test_array_lex() -> Result<()> {
+        assert_eq!(
+            tokenize("[1, 2, \"hello\"]".into())?,
+            vec![
+                Token::LeftBracket,
+                Token::Number(1.0),
+                Token::Comma,
+                Token::Number(2.0),
+                Token::Comma,
+                Token::String(String::from("hello")),
+                Token::RightBracket,
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn test_numerical_parse() -> Result<()> {
         assert_eq!(
-            tokenize("{ \"x\": 5 } ".into())?,
+            tokenize("{ \"x\": 5.0 } ".into())?,
             vec![
                 Token::LeftBrace,
                 Token::String("x".into()),

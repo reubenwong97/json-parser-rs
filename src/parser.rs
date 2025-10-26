@@ -6,7 +6,7 @@ use crate::tokens::Token;
 #[derive(Debug, PartialEq)]
 pub enum Json {
     Object { key: String, value: Box<Json> },
-    Array { members: Vec<Json> },
+    Array(Vec<Json>),
     Null,
     Boolean(bool),
     Number(f64),
@@ -86,14 +86,59 @@ fn array<'a, I>(tokens: &mut std::iter::Peekable<I>) -> Result<Json>
 where
     I: Iterator<Item = &'a Token>,
 {
-    todo!()
+    let mut array: Vec<Json> = Vec::new();
+    // Consume the '['
+    tokens.next();
+    // `tokens.peek()` will now refer to the next value, which is what `parse_value` will use
+    let value = parse_value(tokens)?;
+    array.push(value);
+    println!("Next token: {:?}", tokens.peek());
+
+    loop {
+        match tokens.peek() {
+            Some(Token::Comma) => {
+                tokens.next();
+            }
+            Some(Token::RightBracket) => break,
+            _ => array.push(parse_value(tokens)?),
+        }
+    }
+    // Consume the ']'
+    tokens.next();
+    Ok(Json::Array(array))
 }
 
 fn object<'a, I>(tokens: &mut std::iter::Peekable<I>) -> Result<Json>
 where
     I: Iterator<Item = &'a Token>,
 {
-    todo!()
+    // Consume the '{'
+    tokens.next();
+    // NOTE: This let-else pattern is nice to learn, but I realised I have a function just for
+    // parsing strings that builds in this expectation.
+    // let Json::String(key_string) = parse_value(tokens)? else {
+    //     return Err(Error::UnexpectedValue);
+    // };
+    let key_string = string(tokens)?;
+
+    match tokens.next() {
+        Some(Token::Colon) => {}
+        _ => return Err(Error::UnexpectedValue),
+    }
+
+    let object = Json::Object {
+        // Unpack the Json::String that I expect. If its somehow something else, return out an
+        // error. I love that I can pattern match and return an expression into a variable.
+        key: if let Json::String(string) = key_string {
+            string
+        } else {
+            return Err(Error::UnexpectedValue);
+        },
+        value: Box::new(parse_value(tokens)?),
+    };
+    // Consume the '}'
+    tokens.next();
+    Ok(object)
 }
 
 fn parse_value<'a, I>(tokens: &mut std::iter::Peekable<I>) -> Result<Json>
@@ -124,10 +169,10 @@ mod tests {
 
     #[test]
     fn test_parse_number() -> Result<()> {
-        let tokens = tokenize("5".into()).map_err(|_| Error::SyntaxError)?;
+        let tokens = tokenize("5.0".into()).map_err(|_| Error::SyntaxError)?;
         let result = parse(&tokens);
         assert!(result.is_ok());
-        assert!(matches!(result, Ok(Json::Number(5.0))));
+        assert_eq!(result.unwrap(), Json::Number(5.0));
         Ok(())
     }
 
@@ -155,6 +200,29 @@ mod tests {
         let result = parse(&tokens);
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), Json::String(String::from("hello")));
+        Ok(())
+    }
+
+    #[test]
+    fn test_parse_array() -> Result<()> {
+        let tokens = tokenize("[1, 2, \"hello\"]".into()).map_err(|_| Error::SyntaxError)?;
+        let result = parse(&tokens);
+        assert!(result.is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn test_parse_simple_object() -> Result<()> {
+        let tokens = tokenize("{ \"name\": \"john\" } ".into()).map_err(|_| Error::SyntaxError)?;
+        let result = parse(&tokens);
+        assert!(result.is_ok());
+        assert_eq!(
+            result.unwrap(),
+            Json::Object {
+                key: String::from("name"),
+                value: Box::new(Json::String(String::from("john")))
+            }
+        );
         Ok(())
     }
 }
