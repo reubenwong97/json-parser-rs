@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt::Display;
 
 use crate::tokens::Token;
@@ -5,7 +6,7 @@ use crate::tokens::Token;
 /// [Spec](https://datatracker.ietf.org/doc/html/rfc7159#section-3) on values
 #[derive(Debug, PartialEq)]
 pub enum Json {
-    Object { key: String, value: Box<Json> },
+    Object(HashMap<String, Json>),
     Array(Vec<Json>),
     Null,
     Boolean(bool),
@@ -15,6 +16,7 @@ pub enum Json {
 
 #[derive(Debug)]
 pub enum Error {
+    ExpectedColon,
     SyntaxError,
     UnexpectedValue,
 }
@@ -92,7 +94,6 @@ where
     // `tokens.peek()` will now refer to the next value, which is what `parse_value` will use
     let value = parse_value(tokens)?;
     array.push(value);
-    println!("Next token: {:?}", tokens.peek());
 
     loop {
         match tokens.peek() {
@@ -119,26 +120,28 @@ where
     // let Json::String(key_string) = parse_value(tokens)? else {
     //     return Err(Error::UnexpectedValue);
     // };
-    let key_string = string(tokens)?;
+    let mut object = HashMap::new();
 
-    match tokens.next() {
-        Some(Token::Colon) => {}
-        _ => return Err(Error::UnexpectedValue),
-    }
-
-    let object = Json::Object {
-        // Unpack the Json::String that I expect. If its somehow something else, return out an
-        // error. I love that I can pattern match and return an expression into a variable.
-        key: if let Json::String(string) = key_string {
-            string
-        } else {
+    loop {
+        // NOTE: Use case for a let-else, is basically to check something matches some structure,
+        // but we don't do anything if it matches the structure, and are only really interested in
+        // the else branch. Of course, it can hold on to variables if its part of the pattern.
+        let Json::String(key) = string(tokens)? else {
             return Err(Error::UnexpectedValue);
-        },
-        value: Box::new(parse_value(tokens)?),
-    };
-    // Consume the '}'
-    tokens.next();
-    Ok(object)
+        };
+        let Some(Token::Colon) = tokens.next() else {
+            return Err(Error::ExpectedColon);
+        };
+        let value = parse_value(tokens)?;
+        object.insert(key, value);
+
+        match tokens.next() {
+            Some(Token::Comma) => {}
+            Some(Token::RightBrace) => break,
+            _ => return Err(Error::UnexpectedValue),
+        }
+    }
+    Ok(Json::Object(object))
 }
 
 fn parse_value<'a, I>(tokens: &mut std::iter::Peekable<I>) -> Result<Json>
@@ -164,6 +167,8 @@ pub fn parse(tokens: &[Token]) -> Result<Json> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use crate::parser::{Error, Json, Result, parse};
     use crate::tokens::tokenize;
 
@@ -216,13 +221,31 @@ mod tests {
         let tokens = tokenize("{ \"name\": \"john\" } ".into()).map_err(|_| Error::SyntaxError)?;
         let result = parse(&tokens);
         assert!(result.is_ok());
-        assert_eq!(
-            result.unwrap(),
-            Json::Object {
-                key: String::from("name"),
-                value: Box::new(Json::String(String::from("john")))
-            }
+        let mut map = HashMap::new();
+        map.insert("name".into(), Json::String("john".into()));
+        assert_eq!(result.unwrap(), Json::Object(map));
+        Ok(())
+    }
+
+    #[test]
+    fn test_general_parse() -> Result<()> {
+        let tokens =
+            tokenize("{ \"weight\": {\"name\": \"john\", \"weights\": [1, 2, 3]}} ".into())
+                .map_err(|_| Error::SyntaxError)?;
+        let result = parse(&tokens);
+        let mut inner_map = HashMap::new();
+        inner_map.insert("name".into(), Json::String("john".into()));
+        inner_map.insert(
+            "weights".into(),
+            Json::Array(vec![
+                Json::Number(1.0),
+                Json::Number(2.0),
+                Json::Number(3.0),
+            ]),
         );
+        let mut map = HashMap::new();
+        map.insert("weight".into(), Json::Object(inner_map));
+        assert_eq!(result.unwrap(), Json::Object(map));
         Ok(())
     }
 }
