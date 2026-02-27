@@ -1,0 +1,14 @@
+name: Test float timeout-minutes
+on:
+  push:
+    branches:
+      - test/timeout
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1.5
+    steps:
+      - run: |
+          echo "start $(date +%s)"
+          sleep 120
+          echo "end $(date +%s)"
